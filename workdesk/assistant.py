@@ -150,17 +150,18 @@ def package_inventory(inventory, output, export):
 
 class Assistant:
     def __init__(self, root, client_factory=Client, remote_factory=Remote):
+        from .device_paths import default_export_directory, load_paths
+
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
         self.path=self.root/'settings.json';self.lock=threading.RLock();self.running=False
         self.client_factory=client_factory;self.remote_factory=remote_factory;self.password='';self.pair_expires_at=0;self.stt_key='';self.catalog={};self.objects=[]
         self.config={'website':'https://desk.plantisland.cn','username':'shirunzhou',
             'weflow_config':str(Path(os.environ.get('APPDATA',str(Path.home())))/'weflow/WeFlow-config.json'),
-            'export_directory':str(Path('E:/wechatrecord') if Path('E:/wechatrecord').is_dir() else Path.home()/'Documents/WeChatWorkDesk/wechatrecord'),
+            'export_directory':str(default_export_directory()),
             'selection':list(SCOPE),'presets':{},'mapping':{},'stt_url':'','stt_model':'',
             'voice_mode':'local','voice_model_directory':'','weflow_executable':''}
         if self.path.exists():self.config.update(json.loads(self.path.read_text('utf8')))
         if not self.config['weflow_executable']:
-            from .device_paths import load_paths
             from types import SimpleNamespace
             self.config['weflow_executable']=load_paths(SimpleNamespace(path=self.root.parent/'flow/settings.json'))['weflow_executable']
         cache=self.root/'contacts.json'

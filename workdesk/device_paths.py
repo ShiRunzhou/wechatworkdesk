@@ -4,11 +4,20 @@ import hashlib, sqlite3
 from pathlib import Path
 from .store import DeskError
 
+def default_export_directory():
+    preferred = Path('D:/WFData/Exports')
+    if preferred.is_dir():
+        return preferred
+    legacy = Path('E:/wechatrecord')
+    if legacy.is_dir():
+        return legacy
+    return Path.home() / 'Documents' / 'WeChatWorkDesk' / 'wechatrecord'
+
+
 def load_paths(settings):
     path=settings.path.parent/'device-paths.json'
     if path.exists():return json.loads(path.read_text('utf8'))
-    legacy=Path('E:/wechatrecord')
-    export=legacy if legacy.is_dir() else Path.home()/'Documents'/'WeChatWorkDesk'/'wechatrecord'
+    export=default_export_directory()
     candidates=[Path('D:/weflow/WeFlow.exe'),Path(os.environ.get('ProgramFiles','C:/Program Files'))/'WeFlow'/'WeFlow.exe',Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Programs'/'WeFlow'/'WeFlow.exe']
     exe=next((str(p) for p in candidates if p.is_file()),'')
     config=Path(os.environ.get('APPDATA',str(Path.home())))/'weflow'/'WeFlow-config.json'

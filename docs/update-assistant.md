@@ -34,6 +34,14 @@
 
 第一版不包含自动后台定时更新、可执行安装包或双向同步原始微信数据库。自动解析模型目录和真实本地WAV转写已验证；完整真实导出上传仍需在实际更新时核验。
 
+## Windows 本机资料目录
+
+本机已有以下目录时，独立工作台和网站更新助手会优先使用 D:/WFData/Exports 作为默认聊天导出目录。已保存的设备设置优先。没有该目录的设备会沿用 E:/wechatrecord（若存在）或用户文档目录下的 WeChatWorkDesk/wechatrecord。
+
+- D:/WFData/Exports：聊天导出目录，增量 Markdown 和图片位于 increments 下按会话划分的目录。
+- D:/WFData/Cache：WeFlow 缓存目录。
+- D:/WFData/Models：模型目录。使用本机 SenseVoice 时，可在「分析设置」中将模型目录设为 D:/WFData/Models/Sensevoice，其中应包含 model.int8.onnx 和 tokens.txt。
+
 ## 网站默认入口与本机连接
 
 双击“启动工作台并更新.cmd”启动本机程序后，默认打开配置网站的 /update 页面。网站通过浏览器访问 http://127.0.0.1:8771/api/device/；本机程序只监听回环地址，不开放公网端口。首次使用时需允许浏览器对该网站访问本地网络。未启动或未获权限时，网站分析和事项处理仍可用，点击“连接本机”可重试。
