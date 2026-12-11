@@ -1,33 +1,90 @@
 """Paths belong to this device, independent of the selected model profile."""
+from contextlib import closing
 import json, os
 import hashlib, sqlite3
 from pathlib import Path
 from .store import DeskError
 
-def default_export_directory():
-    preferred = Path('D:/WFData/Exports')
-    if preferred.is_dir():
+def default_weflow_config():
+    return Path(os.environ.get('APPDATA', str(Path.home()))) / 'weflow/WeFlow-config.json'
+
+
+def read_config(path):
+    return json.loads(Path(path).read_text('utf8')) if Path(path).is_file() else {}
+
+
+def default_data_root(config=None):
+    from .local_voice import documents_directory
+    config = config if config is not None else read_config(default_weflow_config())
+    for field, name in [('cachePath', 'cache'), ('exportPath', 'manualexports')]:
+        path = Path(config.get(field) or '')
+        if path.is_absolute() and path.name.casefold() == name and path.is_dir():
+            return path.parent
+    preferred = Path('D:/WFData')
+    if os.name == 'nt' and (preferred/'Exports').is_dir():
         return preferred
-    legacy = Path('E:/wechatrecord')
-    if legacy.is_dir():
-        return legacy
-    return Path.home() / 'Documents' / 'WeChatWorkDesk' / 'wechatrecord'
+    return documents_directory()/'WeFlow'
+
+
+def discover_weflow():
+    if os.name != 'nt':
+        return ''
+    import winreg
+
+    candidates = []
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for base in ('SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+                     'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'):
+            try:
+                with winreg.OpenKey(hive, base) as entries:
+                    names = [winreg.EnumKey(entries, i) for i in range(winreg.QueryInfoKey(entries)[0])]
+                    for name in names:
+                        if 'weflow' not in name.casefold():
+                            continue
+                        with winreg.OpenKey(entries, name) as entry:
+                            field = None if base.endswith('App Paths') else 'InstallLocation'
+                            value = winreg.QueryValueEx(entry, field)[0].strip().strip('"')
+                            if value:
+                                candidates.append(Path(value) if field is None else Path(value)/'WeFlow.exe')
+            except OSError:
+                pass
+    for variable, relative in [('LOCALAPPDATA', 'Programs/WeFlow'), ('ProgramFiles', 'WeFlow'),
+                               ('ProgramFiles(x86)', 'WeFlow')]:
+        if os.environ.get(variable):
+            candidates.append(Path(os.environ[variable])/relative/'WeFlow.exe')
+    import ctypes
+    drives = ctypes.windll.kernel32.GetLogicalDrives()
+    for i in range(26):
+        drive = f'{chr(65+i)}:/'
+        if drives & (1 << i) and ctypes.windll.kernel32.GetDriveTypeW(drive) == 3:
+            candidates.append(Path(drive)/'WeFlow/WeFlow.exe')
+    return next((str(path) for path in candidates if path.is_file()), '')
+
+
+def device_defaults():
+    config = default_weflow_config()
+    root = default_data_root()
+    return {'data_root': str(root), 'export_directory': str(root/'Exports'),
+            'weflow_config': str(config), 'weflow_executable': discover_weflow()}
+
+
+def default_export_directory():
+    return default_data_root()/'Exports'
 
 
 def load_paths(settings):
     path=settings.path.parent/'device-paths.json'
-    if path.exists():return json.loads(path.read_text('utf8'))
-    export=default_export_directory()
-    candidates=[Path('D:/weflow/WeFlow.exe'),Path(os.environ.get('ProgramFiles','C:/Program Files'))/'WeFlow'/'WeFlow.exe',Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Programs'/'WeFlow'/'WeFlow.exe']
-    exe=next((str(p) for p in candidates if p.is_file()),'')
-    config=Path(os.environ.get('APPDATA',str(Path.home())))/'weflow'/'WeFlow-config.json'
-    return {'export_directory':str(export),'weflow_executable':exe,'weflow_config':str(config)}
+    saved = read_config(path)
+    required = {'data_root', 'export_directory', 'weflow_config', 'weflow_executable'}
+    if required <= saved.keys():
+        return saved
+    return {**device_defaults(), **saved}
 
 def save_paths(settings,payload):
     from .flow_config import atomic_json
     if not isinstance(payload,dict):raise DeskError('设备路径设置格式错误')
     c=load_paths(settings)
-    for k in c:
+    for k in ('export_directory', 'weflow_executable', 'weflow_config'):
         if k not in payload:continue
         v=payload[k]
         if not isinstance(v,str) or len(v)>2000:raise DeskError('路径须为文本')
@@ -51,7 +108,7 @@ def update_state(root, export):
     base=Path(root)/'chat-update';target=Path(export).resolve()
     old=base/'update.sqlite3'
     if old.exists():
-        with sqlite3.connect(old) as con:
+        with closing(sqlite3.connect(old)) as con:
             row=con.execute("SELECT old_source FROM messages WHERE old_source!='' LIMIT 1").fetchone()
         if row:
             source=Path(row[0])

@@ -30,6 +30,8 @@ def backup(root,output,retain=3):
                 for name in ('settings.json','model-profiles.json'):
                     file=root/'flow'/name
                     if file.is_file():z.write(file,'flow/'+name)
+                desktop=root/'desktop-preferences.json'
+                if desktop.is_file():z.write(desktop,desktop.name)
                 z.writestr('backup-info.json',json.dumps({'created_at':datetime.now(timezone.utc).isoformat(),'note':'恢复相同数据路径；单独保存网站认证和模型加密主密钥；不恢复运行任务。'}))
         os.chmod(partial,0o600);partial.replace(final)
         # Only rotate archives created by this tool after a new backup is complete.

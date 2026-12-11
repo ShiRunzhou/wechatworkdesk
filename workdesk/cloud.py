@@ -46,7 +46,7 @@ class WebsiteAccess:
         return {'token':token,'expires_at':expires}
 
     def authenticate_device(self,header,path,method):
-        allowed=(method=='GET' and path=='/api/desktop/catalog' or method=='POST' and path in ('/api/objects','/api/uploads'))
+        allowed=(method=='GET' and path=='/api/desktop/catalog' or method=='POST' and path in ('/api/objects','/api/uploads','/api/desktop/preferences'))
         if not allowed or not header or not header.startswith('Bearer ') or len(header)>256:return False
         with self.lock:return self.device_tokens.get(hashlib.sha256(header[7:].encode()).hexdigest(),0)>time.time()
 

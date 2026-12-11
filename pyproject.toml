@@ -20,4 +20,4 @@ workdesk = "workdesk.cli:main"
 include = ["workdesk*"]
 
 [tool.setuptools.package-data]
-workdesk = ["web/*"]
+workdesk = ["web/*", "*.cjs"]

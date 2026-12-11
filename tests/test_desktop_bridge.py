@@ -13,7 +13,7 @@ class DesktopBridgeTests(unittest.TestCase):
   self.access=WebsiteAccess(self.access_file)
  def test_scoped_volatile_tokens(self):
   issued=self.access.issue_device_token();h='Bearer '+issued['token']
-  for method,path in [('GET','/api/desktop/catalog'),('POST','/api/objects'),('POST','/api/uploads')]:self.assertTrue(self.access.authenticate_device(h,path,method))
+  for method,path in [('GET','/api/desktop/catalog'),('POST','/api/objects'),('POST','/api/uploads'),('POST','/api/desktop/preferences')]:self.assertTrue(self.access.authenticate_device(h,path,method))
   for method,path in [('GET','/api/state'),('POST','/api/desktop-token'),('POST','/api/pipeline/jobs'),('GET','/api/memory')]:self.assertFalse(self.access.authenticate_device(h,path,method))
   self.assertFalse(WebsiteAccess(self.access_file).authenticate_device(h,'/api/desktop/catalog','GET'))
   self.assertNotIn(issued['token'],self.access_file.read_text())
@@ -22,7 +22,20 @@ class DesktopBridgeTests(unittest.TestCase):
   base=f'http://127.0.0.1:{s.server_port}';basic='Basic '+base64.b64encode(b'tester:example-password-123').decode()
   req=request.Request(base+'/api/desktop-token',data=b'{}',headers={'Origin':self.access.origin,'Authorization':basic,'Content-Type':'application/json'})
   token=json.load(request.urlopen(req))['token'];bearer='Bearer '+token
-  value=json.load(request.urlopen(request.Request(base+'/api/desktop/catalog',headers={'Authorization':bearer})));self.assertEqual(value['objects'][0]['id'],obj['id']);self.assertEqual(list(value),['objects'])
+  endpoint=base+'/api/desktop/catalog'
+  headers={'Authorization':bearer,'Origin':self.access.origin,'Content-Type':'application/json'}
+  value=json.load(request.urlopen(request.Request(endpoint,headers=headers)))
+  self.assertEqual(value['objects'][0]['id'],obj['id'])
+  self.assertEqual(set(value),{'objects','desktop_preferences'})
+  data={'selection':['group@chatroom'],'presets':{'work':['group@chatroom']},'mapping':{'group@chatroom':obj['id']}}
+  url=base+'/api/desktop/preferences'
+  self.assertEqual(json.load(request.urlopen(request.Request(url,data=json.dumps(data).encode(),headers=headers))),data)
+  next_headers={**headers,'Authorization':'Bearer '+self.access.issue_device_token()['token']}
+  self.assertEqual(json.load(request.urlopen(request.Request(endpoint,headers=next_headers)))['desktop_preferences'],data)
+  invalid={'mapping':{'group@chatroom':'missing'}}
+  with self.assertRaises(error.HTTPError) as rejected:
+   request.urlopen(request.Request(url,data=json.dumps(invalid).encode(),headers=headers))
+  self.assertEqual(rejected.exception.code,400)
   with self.assertRaises(error.HTTPError) as e:request.urlopen(request.Request(base+'/api/state',headers={'Authorization':bearer}))
   self.assertEqual(e.exception.code,401)
  def test_local_cors_pairing_and_no_token_persistence(self):

@@ -14,6 +14,7 @@ from urllib import request, parse, error
 
 from .chat_update import Client, Updater, SCOPE, TZ, AUDIO
 from .flow_config import atomic_json
+from .desktop_preferences import valid_talker
 from .model_api import NoRedirect
 
 WEB = Path(__file__).parent / 'web'
@@ -22,6 +23,7 @@ WEB = Path(__file__).parent / 'web'
 class VoiceClient(Client):
     def __init__(self, config, scope, stt, key, cache):
         super().__init__(config,scope);self.stt=stt;self.stt_key=key;self.cache=Path(cache)/self.account
+        self._voice_config=config
         self.cache.mkdir(parents=True,exist_ok=True)
         self.local_voice=None
         if stt.get('voice_mode')=='local':
@@ -29,14 +31,33 @@ class VoiceClient(Client):
             self.local_voice=LocalVoice(stt)
     def page(self,talker,start,end,offset,limit):
         page=self.get('/api/v1/messages',dict(talker=talker,start=start,end=end,offset=offset,limit=limit,media=1,image=1,voice=1,video=0,emoji=0))
+        # Recent WeChat voices use OPUS_RAW_V1. Older WeFlow HTTP versions
+        # assume SILK and omit mediaUrl on decoder failure. Read the original
+        # bytes through its read-only worker, then decode using bundled ffmpeg.
+        from .chat_update import digest,identity
+        missing=[m for m in page.get('messages',[]) if int(m.get('localType',0))==34
+                 and not m.get('mediaUrl')
+                 and not self.transcripts.get(f"{talker}_{m['createTime']}_{m['localId']}")
+                 and not (self.cache/(digest(talker+identity(m))+'.json')).exists()]
+        raw={};self.voice_errors=[]
+        if missing:
+            from .opus_voice import raw_voices
+            for offset in range(0,len(missing),5):
+                try:raw.update(raw_voices(self.stt,self.stt.get('weflow_config') or self._voice_config,talker,missing[offset:offset+5],self.cache.parent/'voice-runtime'))
+                except (ValueError,OSError,RuntimeError) as exc:self.voice_errors.append(str(exc)[:200])
         for m in page.get('messages',[]):
             if int(m.get('localType',0))!=34:continue
             from .chat_update import digest,identity
             key=f"{talker}_{m['createTime']}_{m['localId']}";p=self.cache/(digest(talker+identity(m))+'.json')
             if p.exists():self.transcripts[key]=json.loads(p.read_text('utf8'))['text']
-            if self.transcripts.get(key) or not m.get('mediaUrl'):continue
+            original=raw.get(str(m['localId']))
+            if self.transcripts.get(key) or (not m.get('mediaUrl') and not original):continue
             try:
-                audio=self.media(m['mediaUrl']);name=Path(m.get('mediaFileName') or 'voice.wav').name
+                if original:
+                    from .opus_voice import opus_to_wav
+                    audio=opus_to_wav(original,self.stt)
+                else:audio=self.media(m['mediaUrl'])
+                name=Path(m.get('mediaFileName') or 'voice.wav').name
                 if not audio or len(audio)>25*1024**2:continue
                 if getattr(self,'local_voice',None):
                     text=self.local_voice.transcribe(audio)
@@ -56,12 +77,9 @@ class VoiceClient(Client):
                 text=json.loads(raw).get('text','')
                 if isinstance(text,str) and text.strip():
                     self.transcripts[key]=text.strip();atomic_json(p,{'text':text.strip()})
-            except (ValueError,OSError,RuntimeError):pass # The exporter records a visible transcription gap.
+            except (ValueError,OSError,RuntimeError) as exc:
+                self.voice_errors.append(str(exc)[:200]) # Exporter preserves a visible gap.
         return page
-
-
-def valid_talker(t):
-    return isinstance(t, str) and bool(re.fullmatch(r'[A-Za-z0-9_.@-]{1,180}', t)) and '..' not in t
 
 
 def time_range(payload, clock=None):
@@ -150,20 +168,22 @@ def package_inventory(inventory, output, export):
 
 class Assistant:
     def __init__(self, root, client_factory=Client, remote_factory=Remote):
-        from .device_paths import default_export_directory, load_paths
+        from .device_paths import load_paths
+        from types import SimpleNamespace
 
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
         self.path=self.root/'settings.json';self.lock=threading.RLock();self.running=False
         self.client_factory=client_factory;self.remote_factory=remote_factory;self.password='';self.pair_expires_at=0;self.stt_key='';self.catalog={};self.objects=[]
-        self.config={'website':'https://desk.plantisland.cn','username':'shirunzhou',
-            'weflow_config':str(Path(os.environ.get('APPDATA',str(Path.home())))/'weflow/WeFlow-config.json'),
-            'export_directory':str(default_export_directory()),
+        self.preferences_available=False
+        self.preferences_error=''
+        saved=json.loads(self.path.read_text('utf8')) if self.path.exists() else {}
+        paths=load_paths(SimpleNamespace(path=self.root.parent/'flow/settings.json')) if not {'data_root','weflow_executable','weflow_config','export_directory'} <= saved.keys() else {}
+        self.config={'website':'https://desk.plantisland.cn','username':'shirunzhou',**paths,
             'selection':list(SCOPE),'presets':{},'mapping':{},'stt_url':'','stt_model':'',
-            'voice_mode':'local','voice_model_directory':'','weflow_executable':''}
-        if self.path.exists():self.config.update(json.loads(self.path.read_text('utf8')))
+            'voice_mode':'local','voice_model_directory':'',**saved}
         if not self.config['weflow_executable']:
-            from types import SimpleNamespace
-            self.config['weflow_executable']=load_paths(SimpleNamespace(path=self.root.parent/'flow/settings.json'))['weflow_executable']
+            from .device_paths import discover_weflow
+            self.config['weflow_executable']=discover_weflow()
         cache=self.root/'contacts.json'
         if cache.exists():
             data=json.loads(cache.read_text('utf8'));self.catalog=data.get('catalog',{});self.objects=data.get('objects',[])
@@ -177,6 +197,7 @@ class Assistant:
         from .local_voice import status
         with self.lock:
             return copy.deepcopy({'config':self.config,'sessions':list(self.catalog.values()),'objects':self.objects,
+                'preferences_available':self.preferences_available,'preferences_error':self.preferences_error,
                 'password_set':bool(self.password),'pair_expires_at':self.pair_expires_at,'voice_status':status(self.config),'jobs':sorted((j for j in self._job_cache.values() if not j.get('deleted_at')),key=lambda j:j['created_at'],reverse=True)[:30]})
 
     def delete_job(self,p):
@@ -235,7 +256,51 @@ class Assistant:
             password='wcwd-device:'+token
             state=self.remote_factory(self.config,password).call('/api/state')
             self.password=password;self.pair_expires_at=float(p.get('expires_at',0));self.objects=state['objects']
+            self.load_preferences(state)
+            if not self.catalog:
+                try:self.refresh()
+                except (OSError,ValueError,RuntimeError):pass
             return self.public()
+
+    def load_preferences(self, state):
+        shared=state.get('desktop_preferences')
+        self.preferences_available=isinstance(shared,dict)
+        if not self.preferences_available:
+            return
+        # Bring forward preferences created before the website supported sync,
+        # once for this device. Existing website choices take precedence.
+        if not self.config.get('desktop_preferences_initialized'):
+            known={o['id'] for o in self.objects}
+            presets={name:ids for name,ids in self.config['presets'].items() if name not in shared['presets']}
+            mapping={t:oid for t,oid in self.config['mapping'].items() if oid in known and t not in shared['mapping']}
+            previously_uploaded=any(j['mode']!='export' and j['status']=='completed'
+                                    for j in self._job_cache.values())
+            payload={}
+            if presets:payload['presets']=presets
+            if mapping:payload['mapping']=mapping
+            if not shared['selection'] and previously_uploaded and self.config['selection']:
+                payload['selection']=self.config['selection']
+            seeded=self.sync_preferences(payload) if payload else shared
+            if seeded is not None:
+                shared=seeded
+                self.config['desktop_preferences_initialized']=True
+        self.config['presets']={**self.config['presets'],**shared['presets']}
+        self.config['mapping']={**self.config['mapping'],**shared['mapping']}
+        if shared['selection']:
+            self.config['selection']=shared['selection']
+        atomic_json(self.path,self.config)
+
+    def sync_preferences(self, payload, remote=None):
+        if not self.preferences_available:
+            return
+        try:
+            remote=remote or self.remote_factory(self.config,self.password)
+            result=remote.call('/api/desktop/preferences',payload)
+        except (ValueError,OSError,RuntimeError):
+            self.preferences_error='常用范围已保存在本机，网站同步失败。可重新连接后再保存。'
+        else:
+            self.preferences_error=''
+            return result
 
     def refresh(self):
         with self.lock:
@@ -246,7 +311,11 @@ class Assistant:
                 data=client.get(route,{'limit':10000})
                 for c in data.get(field,[]):
                     t=c.get('username','')
-                    if valid_talker(t):values[t]={'external_id':t,'name':c.get('remark') or c.get('displayName') or c.get('nickname') or t,'kind':'group' if t.endswith('@chatroom') else 'person'}
+                    if valid_talker(t):
+                        # Sessions can contain only the identifier even when contacts know the name.
+                        name=next((n for n in (c.get('remark'),c.get('displayName'),c.get('nickname')) if n and n!=t),'')
+                        name=name or values.get(t,{}).get('name') or t
+                        values[t]={'external_id':t,'name':name,'kind':'group' if t.endswith('@chatroom') else 'person'}
             self.catalog=values
             atomic_json(self.root/'contacts.json',{'catalog':self.catalog,'objects':self.objects})
             return self.public()
@@ -256,6 +325,7 @@ class Assistant:
             if self.running:raise ValueError('更新进行中，请稍后检查')
             state=self.remote_factory(self.config,self.password).call('/api/state')
             self.objects=state['objects']
+            self.load_preferences(state)
             for t,s in self.catalog.items():
                 exact=[o for o in self.objects if o.get('external_id')==t]
                 if len(exact)==1 and not self.config['mapping'].get(t):self.config['mapping'][t]=exact[0]['id']
@@ -265,9 +335,12 @@ class Assistant:
 
     def preset(self,p):
         with self.lock:
+            if self.running:raise ValueError('更新进行中，请完成后保存范围')
             name=p.get('name','').strip();ids=p.get('selection',[])
             if not name or len(name)>50 or not isinstance(ids,list) or not ids or any(t not in self.catalog for t in ids):raise ValueError('请填写范围名称并选择联系人')
             self.config['presets'][name]=list(dict.fromkeys(ids));atomic_json(self.path,self.config)
+            self.sync_preferences({'presets':{name:self.config['presets'][name]},
+                'mapping':{t:self.config['mapping'][t] for t in ids if self.config['mapping'].get(t)}})
             return self.public()
 
     def save_job(self,j):
@@ -329,6 +402,8 @@ class Assistant:
                         export=Path(j['export_directory'])
                         report=Updater(client,update_state(self.root,export),export,export/'texts',scope={t:s['name']}).run(start=j['start'],end=j['end'],quiet=True)
                         result=report['conversations'][0];row.update(result)
+                        if getattr(client,'voice_errors',None):
+                            row['voice_errors']=list(dict.fromkeys(client.voice_errors))
                         if result.get('error'):raise ValueError(result['error'])
                     if remote:
                         archive=folder/(t+'.zip')
@@ -338,9 +413,10 @@ class Assistant:
                         if not oid:
                             # Persistent identity in name makes a lost create response recoverable.
                             name=s['name'][:200-len(t)-3]+' ['+t+']'
-                            objects=remote.call('/api/state')['objects'];found=[o for o in objects if o['name']==name]
+                            objects=remote.call('/api/state')['objects']
+                            found=[o for o in objects if o.get('external_id')==t or o['name'].endswith(' ['+t+']')]
                             if len(found)>1:raise ValueError('网站对象重复，请手动选择对应对象')
-                            obj=found[0] if found else remote.call('/api/objects',{'name':name,'kind':s['kind']})
+                            obj=found[0] if found else remote.call('/api/objects',{'name':name,'kind':s['kind'],'external_id':t})
                             oid=obj['id'];self.config['mapping'][t]=oid;atomic_json(self.path,self.config)
                         j['phase']='正在上传：'+s['name'];self.save_job(j)
                         row['upload_result']=remote.call('/api/uploads?'+parse.urlencode({'object_id':oid,'filename':'records.zip','start':datetime.fromtimestamp(j['start'],TZ).isoformat(),'end':datetime.fromtimestamp(j['end'],TZ).isoformat()}),file=row['archive'])
@@ -354,6 +430,9 @@ class Assistant:
             failures=any(r.get('error') for r in j['conversations'])
             if not failures:
                 self.config['selection']=[s['external_id'] for s in j['selection']];atomic_json(self.path,self.config)
+                if remote:
+                    self.sync_preferences({'selection':self.config['selection'],
+                        'mapping':{r['external_id']:r['object_id'] for r in j['conversations']}},remote)
                 if j['mode'] in ('api','agent') and not j.get('analysis_job') and not j.get('analysis_requested'):
                     j['phase']='正在创建网站分析任务';self.save_job(j)
                     # Lost response can mean analysis already started. Never recreate on retry.

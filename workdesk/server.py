@@ -20,7 +20,9 @@ ID = r"([a-f0-9]{32})"
 
 def make_server(store, port=8770, pipeline=None, website=None):
     from .flow import Pipeline
+    from .desktop_preferences import DesktopPreferences, valid_talker
     pipeline = pipeline or Pipeline(store,recover=True)
+    desktop = DesktopPreferences(store) if website else None
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -68,7 +70,10 @@ def make_server(store, port=8770, pipeline=None, website=None):
                                            "instance": hashlib.sha256(str(store.root).casefold().encode()).hexdigest()})
                 if path == '/api/pipeline/config':
                     return self.send(200,{**pipeline.settings.public(), 'website_mode': bool(website), 'analysis_scope':pipeline.analysis_scope() if hasattr(pipeline,'analysis_scope') else {}})
-                if path=='/api/desktop/catalog':return self.send(200,{'objects':store.dashboard()['objects']})
+                if path=='/api/desktop/catalog':
+                    with store.connect() as connection:
+                        objects = [dict(row) for row in connection.execute('SELECT * FROM objects ORDER BY name')]
+                    return self.send(200, {'objects':objects, **({'desktop_preferences':desktop.read()} if desktop else {})})
                 if path=='/api/device/state':return self.send(200,{'connected':False})
                 if path == '/api/pipeline/sessions':
                     return self.send(200,pipeline.sessions('refresh=1' in urlsplit(self.path).query))
@@ -179,7 +184,12 @@ def make_server(store, port=8770, pipeline=None, website=None):
                     if website and payload.get('material_roots'):raise DeskError('网站背景资料请通过上传登记，不读取服务器其他目录')
                     return self.send(200,{**pipeline.settings.save(payload), 'website_mode': bool(website)})
                 if website and path=='/api/objects':
-                    return self.send(200,store.add_object(payload.get('name',''),payload.get('kind','group'),''))
+                    external_id=payload.get('external_id','')
+                    if external_id and not valid_talker(external_id):
+                        raise DeskError('微信会话标识无效')
+                    return self.send(200,store.add_object(payload.get('name',''),payload.get('kind','group'),external_id))
+                if desktop and path=='/api/desktop/preferences':
+                    return self.send(200,desktop.save(payload))
                 if path=='/api/pipeline/model-test':
                     return self.send(200,pipeline.provider_factory(pipeline.settings.public(),pipeline.settings.key()).test())
                 if path=='/api/desktop-token':

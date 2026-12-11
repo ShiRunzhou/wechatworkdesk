@@ -55,6 +55,21 @@ class AssistantTests(unittest.TestCase):
         j=self.a.public()['jobs'][0];self.assertEqual(j['status'],'completed')
         self.assertEqual(j['conversations'][0]['added'],1)
         self.assertEqual(self.a.config['selection'],['alice'])
+    def test_session_identifier_does_not_hide_contact_group_name(self):
+        class NamesClient(FakeClient):
+            def get(self,path,params):
+                if path.endswith('contacts'):
+                    return {'contacts':[{'username':'56830417484@chatroom','displayName':'26年技能比赛选手集训群'},
+                        {'username':'empty@chatroom','nickname':'原群名'},
+                        {'username':'renamed@chatroom','nickname':'旧群名'}]}
+                return {'sessions':[{'username':'56830417484@chatroom','displayName':'56830417484@chatroom'},
+                    {'username':'empty@chatroom','displayName':''},
+                    {'username':'renamed@chatroom','displayName':'新群名'}]}
+        self.a.client_factory=NamesClient
+        state=self.a.refresh()
+        self.assertEqual([s['name'] for s in state['sessions']],['26年技能比赛选手集训群','原群名','新群名'])
+        cached=json.loads((self.a.root/'contacts.json').read_text('utf8'))
+        self.assertEqual(cached['catalog']['56830417484@chatroom']['name'],'26年技能比赛选手集训群')
     def test_upload_failure_retries_without_reexport(self):
         FakeRemote.fail=True
         j=self.a.start({'selection':['alice'],'mode':'upload'},False)
