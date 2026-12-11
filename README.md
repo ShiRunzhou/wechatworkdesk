@@ -12,7 +12,7 @@
 
 项目位置：`D:\WeChatWorkDesk`。工作台：<http://127.0.0.1:8770/>。
 
-Git 仓库保存代码、文档和测试，本机 `data/`、资料目录和 `.venv/` 由各设备保存。Windows 新电脑先在 WeFlow 连接微信，随后运行 **首次配置或迁移资料.cmd**，选择资料根目录。详见 [本机设置说明](docs/update-assistant.md)。
+Git 仓库保存代码、文档和测试，本机 `data/`、资料目录和 `.venv/` 由各设备保存。Windows 新电脑先在 WeFlow 连接微信，随后运行 **首次配置或迁移资料.cmd**。资料默认放在 `D:\WFData`，只有 C 盘时使用 `C:\WFData`，也可以选择其他本机路径。详见 [本机设置说明](docs/update-assistant.md)。
 
 ## 第一版已经提供什么
 

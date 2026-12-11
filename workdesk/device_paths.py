@@ -5,6 +5,9 @@ import hashlib, sqlite3
 from pathlib import Path
 from .store import DeskError
 
+DATA_ROOT_NAME = 'WFData'
+
+
 def default_weflow_config():
     return Path(os.environ.get('APPDATA', str(Path.home()))) / 'weflow/WeFlow-config.json'
 
@@ -13,17 +16,36 @@ def read_config(path):
     return json.loads(Path(path).read_text('utf8')) if Path(path).is_file() else {}
 
 
+def fixed_windows_drives():
+    if os.name != 'nt':
+        return []
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    mask = kernel.GetLogicalDrives()
+    roots = [f'{chr(65+i)}:/' for i in range(26) if mask & (1 << i)]
+    return [Path(root) for root in roots if kernel.GetDriveTypeW(root) == 3]
+
+
 def default_data_root(config=None):
     from .local_voice import documents_directory
     config = config if config is not None else read_config(default_weflow_config())
     for field, name in [('cachePath', 'cache'), ('exportPath', 'manualexports')]:
         path = Path(config.get(field) or '')
         if path.is_absolute() and path.name.casefold() == name and path.is_dir():
-            return path.parent
-    preferred = Path('D:/WFData')
-    if os.name == 'nt' and (preferred/'Exports').is_dir():
-        return preferred
-    return documents_directory()/'WeFlow'
+            root = path.parent
+            # Standalone WeFlow installs can already have a Cache folder.
+            if root.name.casefold() == DATA_ROOT_NAME.casefold() or (root/'Exports').is_dir():
+                return root
+    drives = fixed_windows_drives()
+    preferred = Path('D:/')
+    system = Path(os.environ.get('SystemDrive', 'C:') + '/')
+    ordered = [drive for drive in dict.fromkeys([preferred, system, *drives]) if drive in drives]
+    for drive in ordered:
+        existing = drive/DATA_ROOT_NAME
+        if (existing/'Exports').is_dir():
+            return existing
+    return (ordered[0] if ordered else documents_directory())/DATA_ROOT_NAME
 
 
 def discover_weflow():
@@ -52,12 +74,8 @@ def discover_weflow():
                                ('ProgramFiles(x86)', 'WeFlow')]:
         if os.environ.get(variable):
             candidates.append(Path(os.environ[variable])/relative/'WeFlow.exe')
-    import ctypes
-    drives = ctypes.windll.kernel32.GetLogicalDrives()
-    for i in range(26):
-        drive = f'{chr(65+i)}:/'
-        if drives & (1 << i) and ctypes.windll.kernel32.GetDriveTypeW(drive) == 3:
-            candidates.append(Path(drive)/'WeFlow/WeFlow.exe')
+    for drive in fixed_windows_drives():
+        candidates.append(drive/'WeFlow/WeFlow.exe')
     return next((str(path) for path in candidates if path.is_file()), '')
 
 
