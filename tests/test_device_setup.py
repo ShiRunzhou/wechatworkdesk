@@ -61,7 +61,8 @@ class DeviceSetupTests(unittest.TestCase):
             with patch('workdesk.device_setup.listeners',return_value=False), patch('workdesk.device_setup.subprocess.check_output',return_value=b''):
                 result = configure(data, new_root, str(executable), str(config))
                 again = configure(data, new_root, str(executable), str(config))
-            new = new_root/'Exports'
+            new = new_root/'WorkDeskChatData'
+            self.assertEqual(read_config(config)['exportPath'], str(new_root/'WeFlowExports'))
             new_message = new/message.relative_to(old)
             new_inventory = new/inventory.relative_to(old)
             self.assertEqual(result['ledger_rows'], 1)

@@ -6,6 +6,8 @@ from pathlib import Path
 from .store import DeskError
 
 DATA_ROOT_NAME = 'WFData'
+WORKDESK_EXPORTS = 'WorkDeskChatData'
+WEFLOW_EXPORTS = 'WeFlowExports'
 
 
 def default_weflow_config():
@@ -30,12 +32,12 @@ def fixed_windows_drives():
 def default_data_root(config=None):
     from .local_voice import documents_directory
     config = config if config is not None else read_config(default_weflow_config())
-    for field, name in [('cachePath', 'cache'), ('exportPath', 'manualexports')]:
+    for field, names in [('cachePath', {'cache'}), ('exportPath', {WEFLOW_EXPORTS.casefold(), 'manualexports'})]:
         path = Path(config.get(field) or '')
-        if path.is_absolute() and path.name.casefold() == name and path.is_dir():
+        if path.is_absolute() and path.name.casefold() in names and path.is_dir():
             root = path.parent
             # Standalone WeFlow installs can already have a Cache folder.
-            if root.name.casefold() == DATA_ROOT_NAME.casefold() or (root/'Exports').is_dir():
+            if root.name.casefold() == DATA_ROOT_NAME.casefold() or any((root/name).is_dir() for name in (WORKDESK_EXPORTS, 'Exports')):
                 return root
     drives = fixed_windows_drives()
     preferred = Path('D:/')
@@ -43,7 +45,7 @@ def default_data_root(config=None):
     ordered = [drive for drive in dict.fromkeys([preferred, system, *drives]) if drive in drives]
     for drive in ordered:
         existing = drive/DATA_ROOT_NAME
-        if (existing/'Exports').is_dir():
+        if any((existing/name).is_dir() for name in (WORKDESK_EXPORTS, 'Exports')):
             return existing
     return (ordered[0] if ordered else documents_directory())/DATA_ROOT_NAME
 
@@ -82,12 +84,12 @@ def discover_weflow():
 def device_defaults():
     config = default_weflow_config()
     root = default_data_root()
-    return {'data_root': str(root), 'export_directory': str(root/'Exports'),
+    return {'data_root': str(root), 'export_directory': str(root/WORKDESK_EXPORTS),
             'weflow_config': str(config), 'weflow_executable': discover_weflow()}
 
 
 def default_export_directory():
-    return default_data_root()/'Exports'
+    return default_data_root()/WORKDESK_EXPORTS
 
 
 def load_paths(settings):

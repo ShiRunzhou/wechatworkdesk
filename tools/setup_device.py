@@ -9,7 +9,7 @@ from urllib import error, request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from workdesk.device_paths import device_defaults, read_config
+from workdesk.device_paths import WEFLOW_EXPORTS, WORKDESK_EXPORTS, device_defaults, read_config
 from workdesk.device_setup import configure
 
 
@@ -26,7 +26,7 @@ def check(data):
     print('微信账号与数据路径', '已配置' if config.get('myWxid') and Path(config.get('dbPath') or '.').is_dir()
           and config.get('dbPath') else '请先在 WeFlow 连接微信')
     folders = {'Cache':config.get('cachePath'), 'Models':config.get('whisperModelDir'),
-               'Exports':settings['export_directory'], 'ManualExports':config.get('exportPath')}
+               WORKDESK_EXPORTS:settings['export_directory'], WEFLOW_EXPORTS:config.get('exportPath')}
     for name, folder in folders.items():
         expected = Path(settings['data_root'])/name
         if name == 'Models':

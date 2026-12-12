@@ -44,8 +44,8 @@
 | --- | --- |
 | `Cache` | WeFlow 缓存 |
 | `Models\sensevoice` | 已下载的语音模型 |
-| `Exports` | 工作台助手生成的增量、附件和上传资料 |
-| `ManualExports` | WeFlow 界面手动导出 |
+| `WorkDeskChatData` | 工作台助手生成的增量、附件和上传资料 |
+| `WeFlowExports` | WeFlow 界面手动导出 |
 
 建议把 WeFlow 程序安装在独立目录，例如 `D:\WeFlow`，把资料集中保存在 `D:\WFData`。换盘时先关闭本机工作台、更新助手和 WeFlow，再运行同一个脚本。程序复制并核对原有资料，更新去重索引、附件清单和任务路径，并保存原配置备份。旧目录可作为回退副本。WeFlow 安装目录和微信数据库由各设备独立配置。检查现有设置可运行 `.venv\Scripts\python.exe tools\setup_device.py --check`。
 

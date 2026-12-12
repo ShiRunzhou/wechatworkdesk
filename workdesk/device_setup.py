@@ -12,7 +12,7 @@ import subprocess
 from datetime import datetime
 import uuid
 
-from .device_paths import device_defaults, read_config, update_state
+from .device_paths import WEFLOW_EXPORTS, WORKDESK_EXPORTS, device_defaults, read_config, update_state
 from .flow_config import atomic_json
 
 
@@ -129,7 +129,7 @@ def configure(data, root, executable='', config_path=''):
         raise ValueError('资料根目录须与 WeFlow 安装目录分开')
     weflow = read_config(config_path)
     cache, models = root/'Cache', root/'Models'
-    export, manual = root/'Exports', root/'ManualExports'
+    export, manual = root/WORKDESK_EXPORTS, root/WEFLOW_EXPORTS
     from .local_voice import model_directory
     old_model = model_directory({**assistant, 'weflow_config': str(config_path), 'weflow_executable': exe})
     exports = [(data/'assistant', assistant.get('export_directory')), (data, standalone.get('export_directory'))]
