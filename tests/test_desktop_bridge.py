@@ -7,6 +7,20 @@ from workdesk.server import make_server
 from workdesk.store import Store
 
 class DesktopBridgeTests(unittest.TestCase):
+ def test_pairing_preserves_analysis_login(self):
+  class R:
+   def __init__(self,c,p):self.password=p
+   def call(self,*args):return {'objects':[]}
+  a=Assistant(self.root/'separate-auth',remote_factory=R)
+  a.catalog={'fixture':{'external_id':'fixture','name':'Fixture','kind':'person'}}
+  a.password='analysis-login-secret'
+  first=self.access.issue_device_token();a.pair(first)
+  self.assertEqual(a.password,'analysis-login-secret')
+  self.assertEqual(a.device_password,'wcwd-device:'+first['token'])
+  a.pair(self.access.issue_device_token())
+  self.assertEqual(a.password,'analysis-login-secret')
+  public=json.dumps(a.public());self.assertNotIn(a.password,public);self.assertNotIn(a.device_password,public)
+  self.assertNotIn('analysis-login-secret',a.path.read_text() if a.path.exists() else '')
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
   self.access_file=self.root/'access.json';initialize_access(self.access_file,'https://desk.example','tester','example-password-123')
@@ -44,7 +58,7 @@ class DesktopBridgeTests(unittest.TestCase):
    def call(self,*args):
     if not self.password.startswith('wcwd-device:'):raise ValueError('bad token')
     return {'objects':[]}
-  a=Assistant(self.root/'assistant',remote_factory=R);a.save({'website':self.access.origin});s=local_server(a,0);threading.Thread(target=s.serve_forever,daemon=True).start();self.addCleanup(s.server_close);self.addCleanup(s.shutdown)
+  a=Assistant(self.root/'assistant',remote_factory=R);a.catalog={'fixture':{'external_id':'fixture','name':'Fixture','kind':'person'}};a.save({'website':self.access.origin});s=local_server(a,0);threading.Thread(target=s.serve_forever,daemon=True).start();self.addCleanup(s.server_close);self.addCleanup(s.shutdown)
   base=f'http://127.0.0.1:{s.server_port}';origin=self.access.origin
   pre=request.Request(base+'/api/device/pair',method='OPTIONS',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type','Access-Control-Request-Private-Network':'true'})
   with request.urlopen(pre) as r:self.assertEqual(r.headers['Access-Control-Allow-Origin'],origin);self.assertEqual(r.headers['Access-Control-Allow-Private-Network'],'true')

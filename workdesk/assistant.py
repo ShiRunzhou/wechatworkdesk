@@ -173,7 +173,7 @@ class Assistant:
 
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
         self.path=self.root/'settings.json';self.lock=threading.RLock();self.running=False
-        self.client_factory=client_factory;self.remote_factory=remote_factory;self.password='';self.pair_expires_at=0;self.stt_key='';self.catalog={};self.objects=[]
+        self.client_factory=client_factory;self.remote_factory=remote_factory;self.password='';self.device_password='';self.pair_expires_at=0;self.stt_key='';self.catalog={};self.objects=[]
         self.preferences_available=False
         self.preferences_error=''
         saved=json.loads(self.path.read_text('utf8')) if self.path.exists() else {}
@@ -198,7 +198,7 @@ class Assistant:
         with self.lock:
             return copy.deepcopy({'config':self.config,'sessions':list(self.catalog.values()),'objects':self.objects,
                 'preferences_available':self.preferences_available,'preferences_error':self.preferences_error,
-                'password_set':bool(self.password),'pair_expires_at':self.pair_expires_at,'voice_status':status(self.config),'jobs':sorted((j for j in self._job_cache.values() if not j.get('deleted_at')),key=lambda j:j['created_at'],reverse=True)[:30]})
+                'password_set':bool(self.password or self.device_password),'pair_expires_at':self.pair_expires_at,'voice_status':status(self.config),'jobs':sorted((j for j in self._job_cache.values() if not j.get('deleted_at')),key=lambda j:j['created_at'],reverse=True)[:30]})
 
     def delete_job(self,p):
         with self.lock:
@@ -255,7 +255,7 @@ class Assistant:
             if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{40,100}',token):raise ValueError('配对凭证无效')
             password='wcwd-device:'+token
             state=self.remote_factory(self.config,password).call('/api/state')
-            self.password=password;self.pair_expires_at=float(p.get('expires_at',0));self.objects=state['objects']
+            self.device_password=password;self.pair_expires_at=float(p.get('expires_at',0));self.objects=state['objects']
             self.load_preferences(state)
             if not self.catalog:
                 try:self.refresh()
@@ -294,7 +294,7 @@ class Assistant:
         if not self.preferences_available:
             return
         try:
-            remote=remote or self.remote_factory(self.config,self.password)
+            remote=remote or self.remote_factory(self.config,self.device_password or self.password)
             result=remote.call('/api/desktop/preferences',payload)
         except (ValueError,OSError,RuntimeError):
             self.preferences_error='常用范围已保存在本机，网站同步失败。可重新连接后再保存。'
@@ -323,7 +323,7 @@ class Assistant:
     def connect(self):
         with self.lock:
             if self.running:raise ValueError('更新进行中，请稍后检查')
-            state=self.remote_factory(self.config,self.password).call('/api/state')
+            state=self.remote_factory(self.config,self.device_password or self.password).call('/api/state')
             self.objects=state['objects']
             self.load_preferences(state)
             for t,s in self.catalog.items():
@@ -362,11 +362,13 @@ class Assistant:
                 if not isinstance(selected,list) or not 1<=len(selected)<=50 or len(set(selected))!=len(selected) or any(t not in self.catalog for t in selected):raise ValueError('请选择1到50个联系人或群')
                 start,end=time_range(p);mode=p.get('mode','upload')
                 if mode not in ('export','upload','api','agent'):raise ValueError('完成后操作无效')
-                if mode!='export' and not self.password:raise ValueError('请先填写网站登录密码并检查连接')
+                if mode!='export' and not (self.device_password or self.password):raise ValueError('请先连接网站或填写网站登录密码并检查连接')
                 j={'id':uuid.uuid4().hex,'created_at':datetime.now(TZ).isoformat(),'start':start,'end':end,'selection':[self.catalog[t] for t in selected],
                    'mode':mode,'export_directory':self.config['export_directory'],'weflow_config':self.config['weflow_config'],
                    'website':self.config['website'],'username':self.config['username'],'status':'running','phase':'开始更新','conversations':[],'analysis_job':None}
             if j['website']!=self.config['website'] or j['username']!=self.config['username']:raise ValueError('重试须使用原网站和账号')
+            if j['mode'] in ('agent','api') and not self.password:
+                raise ValueError('请先通过本机备用入口登录网站账号，再开始分析')
             j['status']='running';j['execution_started_at']=datetime.now(TZ).isoformat();self.running=True
             try:self.save_job(j)
             except OSError:
@@ -380,7 +382,8 @@ class Assistant:
     def run(self,j):
         try:
             folder=self.jobs_dir/j['id'];folder.mkdir(exist_ok=True)
-            remote=self.remote_factory(self.config,self.password) if j['mode']!='export' else None
+            credential = (self.device_password or self.password) if j['mode']=='upload' else self.password
+            remote=self.remote_factory(self.config,credential) if j['mode']!='export' else None
             for s in j['selection']:
                 t=s['external_id'];row=next((r for r in j['conversations'] if r['external_id']==t),None)
                 if row and row.get('uploaded'):continue
@@ -424,7 +427,7 @@ class Assistant:
                 except (ValueError,RuntimeError,OSError) as exc:
                     # Never persist exception text from third-party libraries or credentials.
                     row['error']=str(exc)[:300] if isinstance(exc,(ValueError,RuntimeError)) else '文件读取失败，请核对路径和磁盘空间'
-                    for secret in (self.password,self.stt_key):
+                    for secret in (self.password,self.device_password,self.stt_key):
                         if secret:row['error']=row['error'].replace(secret,'[已隐藏]')
                 self.save_job(j)
             failures=any(r.get('error') for r in j['conversations'])
@@ -507,7 +510,7 @@ def make_server(assistant,port=8771):
                 self.send(200,methods[self.path](p))
             except (ValueError,RuntimeError) as exc:
                 text=str(exc)[:300]
-                for secret in (assistant.password,assistant.stt_key):
+                for secret in (assistant.password,assistant.device_password,assistant.stt_key):
                     if secret:text=text.replace(secret,'[已隐藏]')
                 self.send(400,{'error':text})
             except (OSError,KeyError):self.send(400,{'error':'操作未完成，请核对路径、连接和选择范围'})
