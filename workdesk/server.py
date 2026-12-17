@@ -126,6 +126,7 @@ def make_server(store, port=8770, pipeline=None, website=None):
                     return self.send(200, context)
                 files = {"/": ("index.html", "text/html; charset=utf-8"),
                          "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                         '/judgment-drafts.js':('judgment-drafts.js','text/javascript; charset=utf-8'),
                          '/memory.js':('memory.js','text/javascript; charset=utf-8'),
                          "/style.css": ("style.css", "text/css; charset=utf-8"),
                          "/shared.css": ("shared.css", "text/css; charset=utf-8"),
@@ -160,7 +161,7 @@ def make_server(store, port=8770, pipeline=None, website=None):
                 return self.send(415, {"error": "操作须使用 JSON"})
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                limit=8*1024*1024 if urlsplit(self.path).path.startswith('/api/pipeline/') else 1024*1024
+                limit=8*1024*1024 if urlsplit(self.path).path.startswith('/api/pipeline/') or urlsplit(self.path).path=='/api/matters/feedback-batch' else 1024*1024
                 if size < 1 or size > limit:
                     self.close_connection = True
                     return self.send(413, {"error": "操作内容为空或过大"})
@@ -204,6 +205,8 @@ def make_server(store, port=8770, pipeline=None, website=None):
                     if action=='delete':return self.send(200,pipeline.delete(jid))
                     if action=='submit':return self.send(200,pipeline.submit(jid,payload))
                     return self.send(200,pipeline.retrieve(jid,payload,action=='read'))
+                if path == '/api/matters/feedback-batch':
+                    return self.send(200, store.feedback_batch(payload))
                 match = re.fullmatch(f"/api/matters/{ID}/feedback", path)
                 if match:
                     return self.send(200, store.feedback("matter", match[1], payload))

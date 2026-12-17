@@ -43,6 +43,29 @@ class WorkDeskTests(unittest.TestCase):
                          "evidence": [{"source_id": self.source["id"], "locator": "2026-10-10 09:00 教学秘书 第1行"}]}]
         }
 
+    def test_batch_feedback_atomic_retry_and_notice(self):
+        data = self.payload()
+        first = data["matters"][0]
+        first["group_notice"] = dict(audience="全部老师", task="实习数据", delivery="完成核对")
+        data["matters"].append(dict(first, dedup_key="second", title="第二项", group_notice=None))
+        self.store.submit(self.run["id"], data)
+        rows = self.store.dashboard()["matters"]
+        self.assertEqual(sum(bool(m["group_notice"]) for m in rows), 1)
+        batch = dict(request_id="test", items=[dict(id=m["id"], payload=dict(
+            version=m["version"], state="in_progress")) for m in rows])
+        last = batch["items"][-1]["payload"]
+        last["state"] = "invalid"
+        with self.assertRaises(DeskError):
+            self.store.feedback_batch(batch)
+        self.assertTrue(all(not m["feedback"] for m in self.store.dashboard()["matters"]))
+        last.update(state="completed", version=99)
+        with self.assertRaises(DeskError):
+            self.store.feedback_batch(batch)
+        last["version"] = rows[-1]["version"]
+        self.assertEqual(self.store.feedback_batch(batch)["saved"], 2)
+        self.assertEqual(self.store.feedback_batch(batch)["saved"], 2)
+        self.assertTrue(all(len(m["feedback"]) == 1 for m in self.store.dashboard()["matters"]))
+
     def publish(self):
         self.store.submit(self.run["id"], self.payload())
         return self.store.dashboard()["matters"][0]

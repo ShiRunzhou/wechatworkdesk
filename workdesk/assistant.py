@@ -345,6 +345,8 @@ class Assistant:
 
     def save_job(self,j):
         with self.lock:
+            if j['status']=='completed' and not j.get('deleted_at'):
+                j.setdefault('finished_at', datetime.now(TZ).isoformat())
             self._job_cache[j['id']]=copy.deepcopy(j)
             atomic_json(self.jobs_dir/(j['id']+'.json'),j)
 
