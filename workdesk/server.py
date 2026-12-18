@@ -68,6 +68,17 @@ def make_server(store, port=8770, pipeline=None, website=None):
                     return self.send(200, {"status": "ok", "version": __version__,
                                            "pipeline": True,
                                            "instance": hashlib.sha256(str(store.root).casefold().encode()).hexdigest()})
+                lookup = re.fullmatch(r"/api/professional-tasks/(\d{8}-O\d+-\d+)", path)
+                if lookup:
+                    with store.connect() as con:
+                        item = con.execute("""SELECT m.*,p.reference_code AS report_code,o.name AS source_group
+                            FROM matters m LEFT JOIN matters p ON p.id=m.report_matter_id
+                            JOIN objects o ON o.id=m.object_id
+                            WHERE m.reference_code=? AND m.report_matter_id IS NOT NULL""",
+                            (lookup[1],)).fetchone()
+                        if item is None:
+                            return self.send(404, {"error": "未找到该专业群事项"})
+                        return self.send(200, {**dict(item), "evidence": store.evidence(con, item["id"])})
                 if path == '/api/pipeline/config':
                     return self.send(200,{**pipeline.settings.public(), 'website_mode': bool(website), 'analysis_scope':pipeline.analysis_scope() if hasattr(pipeline,'analysis_scope') else {}})
                 if path=='/api/desktop/catalog':

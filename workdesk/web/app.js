@@ -352,15 +352,20 @@ function renderProfessionalWork(){
   const lines=[];
   for(const m of matters){
     const n=JSON.parse(m.group_notice);
-    const date=m.deadline?'不晚于'+showDay(m.deadline).split('/').slice(1).map(Number).join('.')+'日':'';
+    const date=m.deadline&&m.deadline<todayDay()?'尚未完成的老师请尽快':m.deadline?'不晚于'+showDay(m.deadline).split('/').slice(1).map(Number).join('.')+'日':'';
     const line='【'+n.audience.replace(/[【】]/g,'')+'】'+n.task+'（'+date+n.delivery+'）';
     lines.push(line);
     const row=el('article',undefined,'professional-row');
     const actions=el('div',undefined,'actions');
     const report=state.matters.find(r=>r.id===m.report_matter_id);
-    actions.append(button('收齐 · 标记完成',()=>quickJudge(m,'completed')),button('判断 / 备注',()=>openMatter(m)));
-    if(report)actions.append(relatedMatterButton(report,'关联报送'));
-    row.append(el('strong',line),el('p',m.reference_code+' · '+labels[m.state]+
+    actions.append(button('标记完成',()=>quickJudge(m,'completed')),button('判断 / 备注',()=>openMatter(m)));
+    if(report)actions.append(relatedMatterButton(report,'关联原事项'));
+    const code=button(m.reference_code,async()=>{
+      try{await navigator.clipboard.writeText(m.reference_code);code.textContent='已复制 '+m.reference_code;}
+      catch{window.prompt('复制专业群事项编号',m.reference_code);}
+    });
+    code.title='复制编号给 Agent 核查';
+    row.append(el('strong',line),code,el('p',labels[m.state]+
       (m.deadline&&m.deadline<todayDay()?' · 已过内部截止':''),'muted'),actions);
     list.append(row);
   }

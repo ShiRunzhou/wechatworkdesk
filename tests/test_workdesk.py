@@ -43,6 +43,17 @@ class WorkDeskTests(unittest.TestCase):
                          "evidence": [{"source_id": self.source["id"], "locator": "2026-10-10 09:00 教学秘书 第1行"}]}]
         }
 
+    def test_professional_notice_and_lookup_context(self):
+        data = self.payload()
+        data["matters"][0]["group_notice"] = dict(audience="全部老师", task="核对月报",
+                                                   delivery="完成确认", internal_due="2099-12-19")
+        result = self.store.submit(self.run["id"], data)
+        task, = result["professional_tasks"]
+        self.assertNotEqual(task["reference_code"], task["report_code"])
+        self.assertIn("1 【全部老师】核对月报（不晚于12.19日完成确认）", result["professional_notice"])
+        ctx = self.store.context(self.run["id"])
+        self.assertEqual(ctx["objects"][0]["professional_tasks"][0]["reference_code"], task["reference_code"])
+
     def test_batch_feedback_atomic_retry_and_notice(self):
         data = self.payload()
         first = data["matters"][0]

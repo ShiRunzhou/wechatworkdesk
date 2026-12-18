@@ -72,6 +72,20 @@ function summarizeJobs(root,all,update){
     if(latest===current&&r)section.append(el('p','新增 '+(r.new||0)+' · 变化 '+(r.changed||0),'muted'));
     if(latest!==current)section.append(el('p','最近成功 · '+(latest.finished_at?dateTime(latest.finished_at):'开始于 '+dateTime(latest.created_at))+
       (r?' · 新增 '+(r.new||0)+' · 变化 '+(r.changed||0):'')));
+    if(!update&&r?.professional_notice){
+      const noticePanel=rememberDisclosure(el('details'),'professional:'+latest.id);
+      noticePanel.append(el('summary','本轮专业群通知'));
+      const body=el('textarea');
+      body.rows=6;
+      body.value=r.professional_notice;
+      body.setAttribute('aria-label','本轮专业群通知');
+      const copy=button('复制通知',async()=>{
+        try{await navigator.clipboard.writeText(body.value);copy.textContent='已复制';}
+        catch{body.select();copy.textContent='已选中，请手动复制';}
+      });
+      noticePanel.append(body,copy);
+      section.append(noticePanel);
+    }
     if(!update){const link=el('a','进入事项');link.href='/';section.append(link);}
   }
   const currentIndex=all.indexOf(current);
