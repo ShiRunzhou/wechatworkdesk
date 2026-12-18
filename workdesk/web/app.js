@@ -142,6 +142,8 @@ function matterCard(m) {
   if(m.human_note) more.append(el('p','你的反馈：'+m.human_note,'note detail'));
   if(m.followup_at) more.append(el('p',(followupDue(m)?'进度确认已到期：':'下次进度确认：')+showDay(m.followup_at),followupDue(m)?'question':'muted'));
   if(m.deferred_until) more.append(el('p','再次关注：'+showDay(m.deferred_until),'muted'));
+  const collection=state.matters.find(row=>row.report_matter_id===m.id);
+  if(collection)more.append(relatedMatterButton(collection,'专业群收集'));
   more.append(button('协助推进 · 交接包',()=>openHandoff(m)),evidence(m.evidence));
   if(m.feedback.length) {
     const history=el('details',undefined,'history');history.append(el('summary',`处理反馈 ${m.feedback.length} 次`));
@@ -151,7 +153,7 @@ function matterCard(m) {
 }
 function render() {
   renderDrafts();
-  $('notices').hidden=currentTab!=='matters';
+  $('professional-work').hidden=currentTab!=='matters';
   const content=$('content');const openGroups=new Set([...content.querySelectorAll('.group[open]')].map(d=>d.dataset.object));
   const openReferences=new Set([...content.querySelectorAll('.reference-entry[open]')].map(d=>d.dataset.reference));
   content.replaceChildren();const oid=$('object-filter').value;
@@ -159,7 +161,7 @@ function render() {
   if(currentTab==='matters') {
     const selected=state.matters.filter(m=>!oid || m.object_id===oid).map(m=>judgmentDrafts.preview(m));const references=selected.filter(isReference);
     if(references.length)content.append(referenceLibrary(references,openReferences));
-    let list=selected.filter(m=>!isReference(m));const filters=selectedFilters();
+    let list=selected.filter(m=>!isReference(m)&&!m.report_matter_id);const filters=selectedFilters();
     list=list.filter(m=>matchesFilters(m,filters)||judgmentDrafts.items.has(m.id));
     const rid=$('run-filter').value;if(rid){const ids=new Set(state.runs.find(r=>r.id===rid)?.changes.map(c=>c.matter_id)||[]);list=list.filter(m=>ids.has(m.id));}
     $('summary').textContent=rid ? `办理事项 ${list.length} 项 · 此轮涉及事项的当前处理状态` : `办理事项 ${list.length} 项`;
@@ -232,7 +234,7 @@ function openMatter(m) {
   selectedMatter=latest;
   const conflict=draft && draft.payload.version!==latest.version;
   $('edit-form').querySelector('[type=submit]').textContent=conflict?'核对后重新暂存':'暂存判断';
-  $('edit-description').textContent=m.reference_code+' · '+m.title;$('defer-control').hidden=reference||m.state!=='pending';$('edit-error').textContent=conflict?'这条事项已有新版本。请核对页面中的最新要求，再决定是否按当前填写内容重新暂存。':'';$('edit-dialog').showModal();
+  $('edit-description').textContent=m.reference_code+' · '+m.title+(m.action?' · '+m.action:'');$('defer-control').hidden=reference||m.state!=='pending';$('edit-error').textContent=conflict?'这条事项已有新版本。请核对页面中的最新要求，再决定是否按当前填写内容重新暂存。':'';$('edit-dialog').showModal();
 }
 function openBackground(bg) {selectedBackground=bg;const f=$('background-form');f.elements.summary.value=bg.summary;f.elements.role.value=bg.role;f.elements.uncertainties.value=bg.uncertainties;f.elements.note.value='';$('background-error').textContent='';$('background-dialog').showModal();}
 function openHandoff(m) {if(judgmentDrafts.items.has(m.id)){notice('请先提交这条事项的暂存判断，再生成交接包。',true);return;}selectedMatter=m;$('handoff-title').textContent=m.reference_code+' · '+m.title;$('handoff-form').reset();$('handoff-error').textContent='';$('handoff-dialog').showModal();}
@@ -299,7 +301,7 @@ function stageJudgment(m,payload){
   if(!judgmentDrafts.items.has(m.id)&&judgmentDrafts.items.size>=100)throw Error('请先提交本批100项判断');
   judgmentDrafts.stage(m,payload);
   const card=document.getElementById('matter-'+m.id);
-  if(card){card.replaceWith(matterCard(judgmentDrafts.preview(m)));renderDrafts();}
+  if(card&&!m.report_matter_id){card.replaceWith(matterCard(judgmentDrafts.preview(m)));renderDrafts();}
   else render();
 }
 function quickJudge(m,value){
@@ -324,7 +326,7 @@ function renderDrafts(){
     line.append(button('撤销',()=>{if(!batchSaving){judgmentDrafts.discard(row.id);render();}}));
     $('batch-list').append(line);
   }
-  renderNotices();
+  renderProfessionalWork();
 }
 $('commit-all').onclick=async()=>{
   if(batchSaving||!judgmentDrafts.items.size)return;
@@ -337,28 +339,41 @@ $('commit-all').onclick=async()=>{
   }catch(e){$('batch-error').textContent=e.message;}
   finally{batchSaving=false;$('commit-all').disabled=false;$('commit-all').textContent='全部提交';}
 };
-function renderNotices(){
-  const box=$('notice-text');
-  if(box.dataset.edited)return;
-  const rows=[],today=todayDay(),day=86400000;
-  for(const original of state.matters){
-    const m=judgmentDrafts.preview(original);
-    if(isReference(m)||!m.group_notice||['completed','irrelevant'].includes(m.state))continue;
-    const n=JSON.parse(m.group_notice);
-    let date='',key='9999';
-    if(/^\d{4}-\d\d-\d\d$/.test(n.due)&&Number.isFinite(Date.parse(n.due))&&new Date(n.due).toISOString().startsWith(n.due)){
-      if(n.due<today)continue;
-      const advance=/审核|汇总|审读|审查/.test(n.task+n.delivery+m.action)?3:2;
-      const start=Date.parse(today),end=Date.parse(n.due);
-      const d=new Date(Math.max(Math.min(start+day,end),end-advance*day));
-      key=d.toISOString().slice(0,10);date='不晚于'+(d.getUTCMonth()+1)+'.'+d.getUTCDate()+'日';
-    }
-    rows.push({key,line:'【'+n.audience.replace(/[【】]/g,'')+'】'+n.task+'（'+date+n.delivery+'）'});
-  }
-  const lines=[...new Set(rows.sort((a,b)=>a.key.localeCompare(b.key)).map(r=>r.line))];
-  box.placeholder='暂无可提醒事项';box.value=lines.length?'近期需要大家留意的事项：\n'+lines.map((line,i)=>(i+1)+' '+line).join('\n'):'';
+function relatedMatterButton(original,role){
+  const matter=judgmentDrafts.preview(original);
+  return button(role+' · '+matter.reference_code+' · '+labels[matter.state],()=>openMatter(matter));
 }
-$('notice-text').oninput=e=>{e.target.dataset.edited='yes';$('copy-result').textContent='';};
+function renderProfessionalWork(){
+  const list=$('professional-list'),box=$('notice-text');
+  const matters=state.matters.map(m=>judgmentDrafts.preview(m))
+    .filter(m=>m.report_matter_id&&!['completed','irrelevant'].includes(m.state))
+    .sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||a.reference_code.localeCompare(b.reference_code));
+  list.replaceChildren();
+  const lines=[];
+  for(const m of matters){
+    const n=JSON.parse(m.group_notice);
+    const date=m.deadline?'不晚于'+showDay(m.deadline).split('/').slice(1).map(Number).join('.')+'日':'';
+    const line='【'+n.audience.replace(/[【】]/g,'')+'】'+n.task+'（'+date+n.delivery+'）';
+    lines.push(line);
+    const row=el('article',undefined,'professional-row');
+    const actions=el('div',undefined,'actions');
+    const report=state.matters.find(r=>r.id===m.report_matter_id);
+    actions.append(button('收齐 · 标记完成',()=>quickJudge(m,'completed')),button('判断 / 备注',()=>openMatter(m)));
+    if(report)actions.append(relatedMatterButton(report,'关联报送'));
+    row.append(el('strong',line),el('p',m.reference_code+' · '+labels[m.state]+
+      (m.deadline&&m.deadline<todayDay()?' · 已过内部截止':''),'muted'),actions);
+    list.append(row);
+  }
+  if(!matters.length)list.append(el('p','暂无专业群未完成事项','muted'));
+  const generated=lines.length?'近期需要大家留意的事项：\n'+lines.map((line,i)=>(i+1)+' '+line).join('\n'):'';
+  if(box.dataset.generated!==generated){
+    box.value=generated;
+    box.dataset.generated=generated;
+    $('copy-result').textContent='';
+  }
+  $('notices').hidden=!matters.length;
+}
+$('notice-text').oninput=()=>{$('copy-result').textContent='';};
 $('copy-notice').onclick=async()=>{
   const box=$('notice-text');if(!box.value)return;
   try{await navigator.clipboard.writeText(box.value);$('copy-result').textContent='已复制';}

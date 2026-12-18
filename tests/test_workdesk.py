@@ -49,15 +49,20 @@ class WorkDeskTests(unittest.TestCase):
         first["group_notice"] = dict(audience="全部老师", task="实习数据", delivery="完成核对")
         data["matters"].append(dict(first, dedup_key="second", title="第二项", group_notice=None))
         self.store.submit(self.run["id"], data)
-        rows = self.store.dashboard()["matters"]
-        self.assertEqual(sum(bool(m["group_notice"]) for m in rows), 1)
+        all_rows = self.store.dashboard()["matters"]
+        collection, = [m for m in all_rows if m["report_matter_id"]]
+        rows = [m for m in all_rows if not m["report_matter_id"]]
+        report = next(m for m in rows if m["id"] == collection["report_matter_id"])
+        self.assertNotEqual(report["reference_code"], collection["reference_code"])
+        self.store.feedback("matter", collection["id"], {"version": collection["version"], "state": "completed"})
+        self.assertEqual(next(m for m in self.store.dashboard()["matters"] if m["id"] == report["id"])["state"], "unoperated")
         batch = dict(request_id="test", items=[dict(id=m["id"], payload=dict(
             version=m["version"], state="in_progress")) for m in rows])
         last = batch["items"][-1]["payload"]
         last["state"] = "invalid"
         with self.assertRaises(DeskError):
             self.store.feedback_batch(batch)
-        self.assertTrue(all(not m["feedback"] for m in self.store.dashboard()["matters"]))
+        self.assertTrue(all(not m["feedback"] for m in self.store.dashboard()["matters"] if not m["report_matter_id"]))
         last.update(state="completed", version=99)
         with self.assertRaises(DeskError):
             self.store.feedback_batch(batch)

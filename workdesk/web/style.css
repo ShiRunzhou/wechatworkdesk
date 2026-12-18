@@ -29,3 +29,9 @@ dialog label.checkbox-row{flex-direction:row;align-items:center;gap:9px}dialog .
 .card .matter-heading h3{flex:1;min-width:150px}
 
 .reference-library{border:1px solid #cbdcd1;border-radius:12px;background:#edf4ee;padding:16px 18px;margin-bottom:20px}.reference-heading{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:10px}.reference-heading h2{font-size:17px}.reference-heading p{margin:0}.reference-entry{border:1px solid var(--border);border-radius:9px;background:#fff;margin-top:9px;overflow:hidden}.reference-entry>summary{cursor:pointer;padding:13px 15px;line-height:1.7}.reference-tag{margin-right:9px;background:#e7eee8;color:#37604a}.reference-title{font-weight:600;overflow-wrap:anywhere}.reference-body{padding:0 16px 16px}.reference-body>.detail{margin:10px 0}.reference-body .meta{padding-top:5px}@media(max-width:750px){.reference-library{padding:13px 12px}.reference-heading{gap:5px}.reference-heading p{width:100%}.reference-body{padding:0 12px 13px}}
+#professional-work{margin:12px 0;padding:14px 16px;border:1px solid #cbdcd1;border-radius:12px;background:#edf4ee}
+#professional-work h2{margin:0 0 6px;font-size:18px}
+.professional-row{padding:8px 0;border-bottom:1px solid #d4e1d7}
+.professional-row p{margin:2px 0}
+.professional-row .actions{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.professional-row button{padding:4px 8px}
