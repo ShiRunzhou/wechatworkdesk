@@ -59,7 +59,7 @@ setInterval(()=>{loadDevice().catch(()=>{});if(jobs.some(j=>['queued','running',
 
 function summarizeJobs(root,all,update){
   if(!all.length)return;
-  const cards=[...root.children],section=el('div',undefined,'job');
+  const cards=[...root.children],section=el('div',undefined,'job progress-summary');
   const latest=all.find(j=>j.status==='completed');
   const current=all.find(j=>['running','queued','waiting_agent'].includes(j.status))||all[0];
   const rows=j=>j.conversations||[];
@@ -69,44 +69,49 @@ function summarizeJobs(root,all,update){
     dateTime(current.start)+' 至 '+dateTime(current.end)+' · '+current.selection.length+' 个对象','muted'));
   if(latest){
     const r=latest.results;
-    section.append(el('p','最近成功 · '+(latest.finished_at?dateTime(latest.finished_at):'开始于 '+dateTime(latest.created_at))+
+    if(latest===current&&r)section.append(el('p','新增 '+(r.new||0)+' · 变化 '+(r.changed||0),'muted'));
+    if(latest!==current)section.append(el('p','最近成功 · '+(latest.finished_at?dateTime(latest.finished_at):'开始于 '+dateTime(latest.created_at))+
       (r?' · 新增 '+(r.new||0)+' · 变化 '+(r.changed||0):'')));
     if(!update){const link=el('a','进入事项');link.href='/';section.append(link);}
   }
-  const problems=el('div'),covered=[],seenIssues=new Set();
-  all.forEach((j,i)=>{
-    const card=cards[i];
-    if(update){
-      for(const r of rows(j)){
-        const issues=[];
-        for(const [field,label] of [['error',''],['transcription_gaps','语音缺口 '],['attachment_gaps','附件缺口 ']]){
-          if(!r[field])continue;
-          const fixed=covered.some(x=>x.r.external_id===r.external_id&&x.j.website===j.website&&x.j.username===j.username&&
-            x.j.start<=j.start&&x.j.end>=j.end&&!x.r[field]&&(field==='error'||x.r[field]===0&&x.r.added>0));
-          const token=JSON.stringify([j.website,j.username,r.external_id,j.start,j.end,field]);
-          if(!fixed&&!seenIssues.has(token))issues.push(label+r[field]);
-          seenIssues.add(token);
-        }
-        if(issues.length)problems.append(el('p',r.name+' · '+dateTime(j.start*1000)+' 至 '+dateTime(j.end*1000)+' · '+issues.join('，'),'warning'));
-        if(r.uploaded&&!r.error)covered.push({r,j});
-      }
+  const currentIndex=all.indexOf(current);
+  const currentCard=cards[currentIndex];
+  currentCard.firstChild.replaceChildren(el('span','诊断详情'));
+  const failedRows=rows(current).filter(row=>row.error);
+  if(current.error&&current.status!=='completed')section.append(el('p',current.error,'error'));
+  if(update&&failedRows.length) section.append(el('p',failedRows.length+' 个会话未完成，可展开诊断详情查看原因。','warning'));
+  if(current.status!=='completed'){
+    const actions=el('div',undefined,'actions');
+    for(const control of [...currentCard.querySelectorAll('button')]){
+      if(['停止并保留进度','调整本任务额度并继续','继续任务','重试未完成部分','查看 Agent 请求','取消本轮'].includes(control.textContent))actions.append(control);
     }
-    if(j!==current&&j.status==='completed')return;
-    if(j.status==='cancelled'&&j!==current){
-      let past=section.querySelector('.stopped');
-      if(!past){past=rememberDisclosure(el('details',undefined,'stopped'),'stopped');past.append(el('summary','恢复已停止任务'));section.append(past);}
-      past.append(card);return;
-    }
-    if(j.error&&j.status!=='completed')problems.append(el('p',j.error,'error'));
-    if(!update&&j===current)for(const w of new Set(j.warnings||[]))problems.append(el('p',w,'warning'));
-    if(j===current){
-      card.firstChild.firstChild.textContent='诊断详情';
-      section.append(card);
-    }else problems.append(card);
-    if(j===current&&j.status!=='completed'){
-      for(const node of [...card.querySelectorAll('button')])if(node.textContent!=='删除记录')section.append(node);
-    }
-  });
-  if(problems.children.length){problems.prepend(el('strong','需处理的问题'));section.append(problems);}
+    if(actions.children.length)section.append(actions);
+  }
+  section.append(currentCard);
+
+  // The current task counts towards the three visible records.
+  const recentIndices=all.map((_,i)=>i).filter(i=>i!==currentIndex).slice(0,2);
+  if(recentIndices.length){
+    const recent=rememberDisclosure(el('details'),(update?'update':'analysis')+':recent');
+    recent.append(el('summary','其他近期记录（'+recentIndices.length+'）'));
+    for(const i of recentIndices)recent.append(cards[i]);
+    section.append(recent);
+  }
+
+  // Keep access to older resumable work without listing it on the main page.
+  const older=all.map((j,i)=>({j,i})).filter(({j,i})=>i!==currentIndex&&!recentIndices.includes(i)&&
+    ['running','queued','waiting_agent','failed','paused','partial','interrupted','cancelled'].includes(j.status)&&
+    !j.materials_cleaned_at);
+  if(older.length){
+    const recovery=rememberDisclosure(el('details'),(update?'update':'analysis')+':recovery');
+    recovery.append(el('summary','恢复较早的任务'));
+    for(const {i} of older)recovery.append(cards[i]);
+    section.append(recovery);
+  }
+  for(const details of section.querySelectorAll(':scope > details')){
+    const content=el('div',undefined,'progress-detail-body');
+    content.append(...[...details.children].slice(1));
+    details.append(content);
+  }
   root.replaceChildren(section);
 }

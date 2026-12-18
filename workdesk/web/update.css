@@ -11,3 +11,9 @@
 .job>summary{font-size:15px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}.job{margin:0}.progress-group>h2{margin-bottom:12px}
 
 .job>summary .job-time{display:inline-block;font-size:12px;font-weight:400;color:var(--muted);margin-left:16px}.job>summary{line-height:1.9}
+.progress-summary{display:grid;gap:6px}
+.progress-summary>p{margin:0}
+.progress-summary>details{margin:0;padding-block:4px}
+.progress-detail-body{max-height:min(240px,36vh);overflow:auto;overscroll-behavior:contain;padding-inline-end:8px}
+.progress-detail-body>details{margin-block:6px}
+.progress-summary>.actions{margin:0;gap:6px}
